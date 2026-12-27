@@ -1,0 +1,43 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{booktabs}
+\newcommand{\code}[1]{\texttt{#1}}
+\title{EpubEngine: SIMD acceleration}
+\date{2026-12-27}
+\begin{document}
+\maketitle
+
+\section{Rule}
+An accelerated path is kept only if (1) it produces exactly the bytes of the scalar path and (2) it is at least 1.5 times faster in its benchmark. The path is chosen at run time (\code{ce::simd::isa\_active}); the scalar code is always the fallback and the reference. No global \code{-mavx2}: each function has its own \code{target} attribute.
+
+\section{Profile of a real conversion}
+A 10~MB EPUB converts in about 0.14~s. A \code{gprof} profile shows the time in zlib-ng inflate/deflate (already AVX-512 inside the third-party library), lexbor HTML parsing and CSS selector matching (third party), and the engine's own layout/markdown writer, spread over many small functions with no loop that dominates. None of those is a SIMD-shaped byte kernel, so they are deliberately left alone. (The \code{style\_dump\_text} entry in the flat profile is a symbol attribution artefact: that code only runs with the debug style dump enabled.)
+
+The one measured byte-level hot spot in the engine is the legacy text decoding in \code{decode\_text}: Latin-1 and Windows-1252 input to UTF-8 (the existing benchmark \code{ce\_bench\_decode}). Typical modern EPUBs are UTF-8 and do not exercise it, so the end-to-end gain on such books is nil; the gain is for legacy-encoded books.
+
+\section{Kernels}
+\begin{itemize}
+\item Latin-1 length count and conversion: AVX-512 (\code{vpcompressb}), AVX2 (table-driven \code{pshufb}, 8 lanes), NEON (\code{tbl}).
+\item Windows-1252: AVX-512 does the whole conversion in registers (the 0x80--0x9F table is one \code{vpermw}); AVX2 and NEON use the Latin-1 path for blocks without bytes in 0x80--0x9F and the scalar table otherwise.
+\end{itemize}
+
+\section{Results (i7-11800H, GCC, MB/s of input)}
+\begin{tabular}{llrrr}
+\toprule
+Input & Format & Scalar & Best & Speed-up\\
+\midrule
+95\% ASCII & Latin-1 & 781 & 7165 & 9.2$\times$\\
+95\% ASCII & Windows-1252 & 683 & 3143 & 4.6$\times$\\
+50\% non-ASCII & Latin-1 & 236 & 8179 & 34.6$\times$\\
+50\% non-ASCII & Windows-1252 & 200 & 3160 & 15.8$\times$\\
+\bottomrule
+\end{tabular}
+
+AArch64 (NEON) is validated for correctness only, under \code{qemu-aarch64}; its speed was not measured.
+
+\section{Tests}
+\code{unit/test\_simd\_encoding.cpp}: every ISA against an independent reference for all lengths 0--150 with four byte distributions, every byte value at every position of a 70-byte block, large buffers, and guard bytes that detect writes past the buffer. The full unit and conformance suite (215 tests) passes. ASan/UBSan clean. A first NEON version was wrong (a mask built from \code{v>>7} instead of the full byte mask); the test caught it before commit.
+
+\section{Adding a kernel}
+Write the scalar twin first, add the vector version with its own \code{target} attribute, route it in the dispatcher, extend the test, measure; keep it only if identical and at least 1.5 times faster.
+\end{document}
