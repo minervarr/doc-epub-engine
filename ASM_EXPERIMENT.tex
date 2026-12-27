@@ -45,4 +45,7 @@ except the scalar-dominated Windows-1252 AVX2 worst case, where both run the sam
 loads and the \texttt{vpcompressb} chain better than a straightforward translation. Decision: intrinsics stay, no assembly in \texttt{src\_}.
 The same table shows the real weakness of the Windows-1252 AVX2 path (188 MB/s with 25\% C1 bytes, a block with any C1 byte goes to
 the scalar loop), independent of assembly; the AVX-512 path does not have it.
+
+\section*{Addendum: after the second pass of the intrinsic code}
+The table above was measured before the scalar converter became branch-free and the AVX2 Windows-1252 path started handing 64/256-byte windows to it (\texttt{SIMD\_ACCELERATION.tex}, second pass). The assembly twins keep the original byte-loop tail, so against the new intrinsic code the AVX2 Windows-1252 twin is 0.72 (30\% accents) and 0.10 (25\% C1) of the intrinsic speed; the other three twins are unchanged within noise (Latin-1 AVX2 0.83--0.91, Latin-1 AVX-512 0.89--0.99, Windows-1252 AVX-512 0.90). The conclusion stands: no assembly twin reaches 1.10$\times$, and the intrinsic code is the one that improved.
 \end{document}

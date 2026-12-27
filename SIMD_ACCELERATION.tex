@@ -56,4 +56,26 @@ text, 30\% accented, 0.5\% C1 & 3.78 & 2.54 \\
 Windows-1252 on NEON (and on AVX2) sends every 16-byte block that contains any C1 byte to the scalar loop; ordinary text rarely has them, but a text with 25\% of them
 is 13\% slower than scalar. The AVX-512 path does not have this weakness (it translates the table in registers, 17 to 20 times faster in the same mix).
 
+
+\section{Second pass: branch-free scalar and C1 windows (2026-12-27)}
+The weakness found on the phone (Windows-1252 with C1 bytes falling to a branchy byte loop: 188 MB/s on x86 and 105 MB/s on the A75 with 25\% C1 bytes) was fixed in two steps, both byte-identical to the reference (216 tests; new test with clusters of C1 bytes at every window edge; 864 cases identical on the phone).
+\begin{enumerate}
+\item The scalar converter is a 256-entry table (UTF-8 bytes and length per input byte) that stores two or four bytes and advances by the real length, with an 8-byte all-ASCII shortcut and an exact-length store for the last byte, so it never writes past the caller's buffer. A table alone made the almost-ASCII case 2--3 times slower on the A75 (dependent loads); the ASCII shortcut restores it.
+\item The AVX2 and NEON Windows-1252 paths no longer fall back one 16-byte block at a time: a block with a C1 byte hands a 64-byte window to the table loop, 256 when the block holds two or more (dense).
+\end{enumerate}
+Throughput, MB/s, 1 MiB (old scalar $\to$ new scalar; old path $\to$ new path):
+\begin{center}\begin{tabular}{llrr}
+\toprule
+machine, mix & kernel & before & after \\
+\midrule
+x86 (i7-11800H), 25\% C1 & scalar CP1252 & 202 & 1683 \\
+x86, 25\% C1 & AVX2 CP1252 & 188 & 1587 \\
+x86, 30\% accents & scalar Latin-1 / CP1252 & 399 / 397 & 1404 / 1688 \\
+x86, 30\% accents & AVX2 CP1252 & 2209 & 2901 \\
+A75, 25\% C1 & scalar / NEON CP1252 & 120 / 105 & 238 / 234 \\
+A75, 30\% accents & NEON CP1252 & 585 & 472 \\
+A75, 3\% accents & scalar / NEON CP1252 & 628 / 938 & 732 / 896 \\
+\bottomrule
+\end{tabular}\end{center}
+Ratios against the \emph{new} scalar are smaller because the scalar itself got faster (x86: AVX2 CP1252 1.09 to 1.72, AVX-512 1.2 to 2.4, AVX-512 Latin-1 3.5 to 10, AVX2 Latin-1 1.7 to 4.5; A75: NEON Latin-1 1.5 to 3.2, CP1252 1.0 to 1.9; A55: NEON Latin-1 1.25 to 2.2, CP1252 0.92 to 1.41). Honest limits: on almost-ASCII Windows-1252 the vector paths are about equal to the new scalar (0.92 on the A55, 1.09 on AVX2), and with 25\% C1 bytes AVX2 and NEON are at parity (0.94 and 0.95 to 0.98); AVX-512 translates the table in registers and keeps 2.4$\times$ there. One cost: on the A75, 30\%-accent CP1252 NEON went from 585 to 472 MB/s because its C1 clusters now take the table loop; the absolute worst case, and every case with C1 bytes on x86, improved.
 \end{document}
