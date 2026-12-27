@@ -1,0 +1,52 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[T1]{fontenc}\usepackage[utf8]{inputenc}\usepackage[margin=1.8cm]{geometry}\usepackage{fvextra}
+\title{EpubEngine: report of the split into src\_, doc\_ and test\_}\date{2026-12-25}
+\begin{document}\maketitle
+Historical record, in Spanish, as written that day: what was compared before and after, what passed, what was
+\textbf{not} tested and what was left to decide. Names and paths are those of that date and may have changed since.
+Lines about credentials and personal data were left out.
+\begin{Verbatim}[breaklines,breakanywhere,fontsize=\footnotesize]
+PRUEBA DEL REPARTO: CalibreEngine (original ~/code/minervarr/calibreEngine; remoto minervarr/calibreEngineCxx)
+Prefijo de variables: CE. Fecha: 2026-12-25.
+
+ARBOL Y CONTEOS (archivos versionados, sin contar submodulos)
+ src_CalibreEngine  61 archivos + 4 submodulos (third_party/miniz, pugixml, lexbor, zlib-ng; URLs upstream, SHAs del original)
+   CMakeLists.txt, CMakePresets.json (sin testPresets ni CE_BUILD_TESTS), manifest.json, cmake/, include/ce, src/{cli,core,formats,output},
+   LICENSE (GPL-3.0, existia), NOTICE, .clang-format, .clang-tidy, .gitignore, packaging/arch/PKGBUILD (sin check()),
+   scripts/{build.sh,build_pyz.py,pyproject.toml,uv.lock,src/calibre_engine_build}
+ doc_CalibreEngine  26 archivos: README.md, ROADMAP.md, AGENTS.md (con cabecera de mapa de rutas), docs/*.md, docs/manual (tex, refs.bib, latexmkrc),
+   .opencode/, third_party/README.md, READMEs de tests/ y de examples/buksNerio
+ test_CalibreEngine 109 archivos + 1 submodulo (third_party/catch2): CMakeLists.txt raiz, tests/{CMakeLists.txt,unit(20),corpus(64),fuzz,conformance},
+   tools/ (check-*, conformance, record, update-golden, validate-markdown, bench, pgo), examples/buksNerio/{run.sh,converAndWatchAll.sh},
+   scripts/tests (pytest de la herramienta de build) + scripts/conftest.py, .gitignore
+
+TABLA CTEST (Debug + ASan/UBSan, -DCE_WARNINGS_AS_ERRORS=ON como el preset dev, ninja -j4; 3 corridas cada una)
+ Linea base (original)  : 206 tests, 206 passed, 0 failed, 0 skipped  (x3, sin intermitentes)
+ Reparto (desde test_)  : 206 tests, 206 passed, 0 failed, 0 skipped  (x3); lista nombre/resultado IDENTICA (cmp) a la linea base
+ Incluye 200 unit (Catch2), conformance_quick_start_text, deterministic_output, markdown_parses, cli_behaviour, synthetic_corpus, golden_corpus.
+ Logs: ~/pkg_t30/split/_scratch/log_ce_{orig,split}_*.txt
+Otras pruebas: src_ solo (Release, target ce-convert) compila y ejecuta; sin src_ -> FATAL_ERROR claro (verificado con -DCE_SRC_DIR=/nonexistent).
+Documentacion: docs/manual compila con latexmk -lualatex en copia privada (rc=0, main.pdf). Usa la clase apa7x por la ruta absoluta del latexmkrc.
+
+DISENO / DECISIONES A CONFIRMAR
+ 1. Catch2 es submodulo de test_; los 4 de terceros que usa la biblioteca, de src_ (mismos caminos third_party/*).
+ 2. Root de test_ hace add_subdirectory(${CE_SRC_DIR}) (defecto ../src_CalibreEngine, override CE_SRC_DIR) y luego tests/. Se quitaron de src_ la opcion CE_BUILD_TESTS
+    y los fuzzers; CE_BUILD_FUZZERS (solo Clang) ahora vive en test_. CE_DOC_DIR existe como variable informativa.
+ 3. tools/pgo.sh, examples/buksNerio/run.sh y tools/check-all.sh viven en test_ (necesitan el corpus) y se adaptaron para construir desde ../src_CalibreEngine.
+ 4. scripts/ (front end Python de build) en src_; sus pytest en test_/scripts/tests (conftest anade el src del hermano; test_paths ajustado). pytest NO esta instalado aqui:
+    ni la linea base ni el reparto lo corrieron; solo ejecute a mano las funciones de test_paths (OK).
+ 5. README/ROADMAP/AGENTS/.opencode a doc_. NOTICE y third_party/README.md: NOTICE en src_ (licencias), third_party/README.md en doc_.
+ 6. Examples: solo los 3 archivos versionados; los .epub (122 MB, no versionados, ignorados por .gitignore) NO se copian.
+
+NO CLASIFICADO / EXCLUIDO
+ git_wrapper (binario de 270 KB en la raiz), gmon.out (776 KB), scripts/ce_builder.pyz, scripts/.venv, build/: no versionados o artefactos; fuera.
+ Rutas ~: solo doc_CalibreEngine/docs/manual/latexmkrc linea 16 (texto historico, ruta de la clase apa7x).
+
+CAMBIOS NECESARIOS EN EL ORIGINAL Y CONSUMIDORES
+ - Original: sustituir por los 3 repos; los submodulos de src_ ya apuntan a upstream. Actualizar remotos (calibreEngineCxx -> src_/doc_/test_).
+ - Herramienta scripts/ (cli.py, menu.py) todavia dice "tests included" y sugiere `ctest --preset` en el preset dev: en src_ no hay tests ni testPresets (texto desfasado, sin error).
+ - AGENTS.md/docs describen `ctest --preset ...`; la cabecera de AGENTS.md indica los comandos del reparto. PKGBUILD en src_ construye sin check().
+ - Los submodulos usan URLs upstream (no hay motores propios como dependencia).
+
+\end{Verbatim}
+\end{document}
