@@ -33,11 +33,27 @@ Input & Format & Scalar & Best & Speed-up\\
 \bottomrule
 \end{tabular}
 
-AArch64 (NEON) is validated for correctness only, under \code{qemu-aarch64}; its speed was not measured.
+AArch64 (NEON) was validated under \code{qemu-aarch64} and its speed measured on a real Cortex-A75 (last section).
 
 \section{Tests}
 \code{unit/test\_simd\_encoding.cpp}: every ISA against an independent reference for all lengths 0--150 with four byte distributions, every byte value at every position of a 70-byte block, large buffers, and guard bytes that detect writes past the buffer. The full unit and conformance suite (215 tests) passes. ASan/UBSan clean. A first NEON version was wrong (a mask built from \code{v>>7} instead of the full byte mask); the test caught it before commit.
 
 \section{Adding a kernel}
 Write the scalar twin first, add the vector version with its own \code{target} attribute, route it in the dispatcher, extend the test, measure; keep it only if identical and at least 1.5 times faster.
+
+\section{Measured on a real ARM core (Cortex-A75, Motorola moto g06, Android 15, NDK 30)}
+\texttt{simd\_encoding\_bench} (standalone, in \texttt{test\_EpubEngine}) and the identity test were run on the phone, pinned to a Cortex-A75 core.
+The test passes (1600 cases, 0 different). Ratio NEON / scalar, 1 MiB of input:
+\begin{center}\begin{tabular}{lrr}
+\toprule
+input mix & Latin-1 & Windows-1252 \\
+\midrule
+text, 3\% accented letters, 0.1\% C1 bytes & 2.30 & 1.49 \\
+text, 30\% accented, 0.5\% C1 & 3.78 & 2.54 \\
+25\% C1 bytes (0x80--0x9F, worst case) & 4.14 & 0.87 \\
+\bottomrule
+\end{tabular}\end{center}
+Windows-1252 on NEON (and on AVX2) sends every 16-byte block that contains any C1 byte to the scalar loop; ordinary text rarely has them, but a text with 25\% of them
+is 13\% slower than scalar. The AVX-512 path does not have this weakness (it translates the table in registers, 17 to 20 times faster in the same mix).
+
 \end{document}
