@@ -1,0 +1,48 @@
+\documentclass{article}
+\usepackage[utf8]{inputenc}
+\usepackage{booktabs}
+\title{EpubEngine: hand-written x86-64 assembly against intrinsics}
+\date{2026-12-27}
+\begin{document}
+\maketitle
+\section{Method}
+The four x86-64 conversion kernels of \texttt{src\_EpubEngine/src/core/simd.cpp} (Latin-1 and Windows-1252 to UTF-8, each in AVX2
+and in AVX-512 VBMI2) have a GAS twin in \texttt{test\_EpubEngine/asm/epub\_x86.S}, with the same block structure (AVX2: 16-byte
+blocks and the 256-entry shuffle table; AVX-512: \texttt{vpcompressb}, and the whole Windows-1252 table in one \texttt{vpermw}), and a scalar
+tail also in assembly. Built only with \texttt{-DCE\_ASM\_EXPERIMENT=ON}; no \texttt{.S} in any \texttt{src\_} repo, \texttt{src\_EpubEngine} untouched.
+
+\textbf{Correctness} (\texttt{asm\_encoding\_test}, which includes \texttt{simd.cpp} to call the anonymous-namespace kernels): for every length
+0--300 and seven byte mixes (ASCII, few and many accents, 25\% and 100\% C1 bytes, all high bytes) the count and the result bytes equal
+the intrinsic kernel and the scalar reference, the guard after the output capacity is intact, and every byte value 0--255 at eight positions of a
+block is converted identically. Five one-constant mutations of the \texttt{.S} (table entry, lead byte, shift, comparison, \texttt{vpcompressb} mask)
+were all detected (659 to 4043 failures).
+
+\textbf{Speed} (\texttt{asm\_encoding\_bench}, Release \texttt{-O3}, i7-11800H): MB/s of input, median of 9 repetitions of at least 40 ms. Ratio = assembly / intrinsics.
+
+\section{Results (1 MiB input; 4 KiB gave 0.81--0.94 in every row)}
+\begin{tabular}{lrrrr}
+\toprule
+kernel and mix & intrinsics & assembly & ratio & $\ge 1.10$? \\
+\midrule
+Latin-1 AVX2, 3\% accents & 4339 & 3963 & 0.91 & no \\
+Latin-1 AVX2, 30\% accents & 7122 & 5946 & 0.83 & no \\
+Latin-1 AVX2, 25\% C1 & 7158 & 5935 & 0.83 & no \\
+Latin-1 AVX-512, 3\% accents & 8651 & 8583 & 0.99 & no \\
+Latin-1 AVX-512, 30\% accents & 18456 & 16483 & 0.89 & no \\
+Latin-1 AVX-512, 25\% C1 & 18041 & 16355 & 0.91 & no \\
+CP1252 AVX2, 3\% accents & 3818 & 3508 & 0.92 & no \\
+CP1252 AVX2, 30\% accents & 2209 & 2140 & 0.97 & no \\
+CP1252 AVX2, 25\% C1 (scalar fallback) & 188 & 192 & 1.02 & no \\
+CP1252 AVX-512, 3\% accents & 3976 & 3602 & 0.91 & no \\
+CP1252 AVX-512, 30\% accents & 3982 & 3600 & 0.90 & no \\
+CP1252 AVX-512, 25\% C1 & 3975 & 3598 & 0.91 & no \\
+\bottomrule
+\end{tabular}
+
+\section{Conclusion per kernel}
+For all four kernels the hand-written assembly does \emph{not} beat the intrinsics by 1.10$\times$; it is 3--19\% slower in every mix
+except the scalar-dominated Windows-1252 AVX2 worst case, where both run the same byte loop (1.02). The compiler schedules the table
+loads and the \texttt{vpcompressb} chain better than a straightforward translation. Decision: intrinsics stay, no assembly in \texttt{src\_}.
+The same table shows the real weakness of the Windows-1252 AVX2 path (188 MB/s with 25\% C1 bytes, a block with any C1 byte goes to
+the scalar loop), independent of assembly; the AVX-512 path does not have it.
+\end{document}
